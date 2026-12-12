@@ -7,6 +7,7 @@ import {
   searchEvent,
   updateEvent,
   deleteEvent,
+  addSeats,
 } from '../controllers/events.controller.js';
 
 const router: Router = express.Router();
@@ -17,10 +18,10 @@ const notImplemented = (_req: Request, res: Response) =>
 router.post('/', authMiddleware, adminMiddleware, addEvent);
 
 // view a list of all upcoming events
-router.get('/', upcomingEvents);
+router.get('/', authMiddleware, upcomingEvents);
 
 // Search for events by name, venue, category, date range, or price range.
-router.get('/search', searchEvent);
+router.get('/search', authMiddleware, searchEvent);
 
 // update an event's details (Admin only)
 router.put('/:id', authMiddleware, adminMiddleware, updateEvent);
@@ -32,6 +33,6 @@ router.delete('/:id', authMiddleware, adminMiddleware, deleteEvent);
 router.post('/:id/book', authMiddleware, notImplemented);
 
 // to add seats to an event
-router.post('/:id/add-seats', authMiddleware, adminMiddleware, notImplemented);
+router.post('/:id/add-seats', authMiddleware, adminMiddleware, addSeats);
 
 export default router;

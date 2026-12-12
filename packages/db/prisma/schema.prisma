@@ -19,4 +19,19 @@ model User {
     password  String
     role      Role     @default(USER)
     createdAt DateTime @default(now())
+    events    Event[]
+}
+
+model Event {
+    id             String   @id @default(uuid())
+    code           String   @unique
+    name           String
+    date           DateTime
+    venue          String
+    category       String
+    price          Int
+    seatsAvailable Int
+    admin          User     @relation(fields: [adminId], references: [id])
+    adminId        String
+    createdAt      DateTime @default(now())
 }

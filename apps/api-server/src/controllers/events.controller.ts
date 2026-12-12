@@ -1,49 +1,254 @@
-import {Request,Response} from 'express'
+import { Request, Response } from "express";
+import prisma from "@repo/db";
+import * as z from "zod";
+import { Prisma } from "@prisma/client";
 
-const addEvent = async (req:Request,res:Response) => {
-    try {
-        
-    } catch (error) {
-        
-    }
+function errorText(error: z.ZodError) {
+  return error.issues.map((issue) => issue.message).join(", ");
 }
 
-const upcomingEvents = async (req:Request,res:Response) => {
-    try {
-        
-    } catch (error) {
-        
-    }
+function publicEvent(event: {
+  id: string;
+  code: string;
+  name: string;
+  venue: string;
+  category: string;
+  date: Date;
+  price: number;
+  seatsAvailable: number;
+}) {
+  return {
+    id: event.id,
+    code: event.code,
+    name: event.name,
+    venue: event.venue,
+    category: event.category,
+    date: event.date,
+    price: event.price,
+    seatsAvailable: event.seatsAvailable,
+  };
 }
 
-const searchEvent = async (req:Request,res:Response) => {
-    try {
-        
-    } catch (error) {
-        
+const addEvent = async (req: Request, res: Response) => {
+  try {
+    const adminId = req.user?.userId;
+    if (!adminId) {
+      return res.status(403).json({ message: "User is not authenticated" });
     }
-}
 
-const updateEvent = async (req:Request,res:Response) => {
-    try {
-        
-    } catch (error) {
-        
-    }
-}
+    const schema = z.object({
+      code: z.string().trim().min(1),
+      name: z.string().trim().min(1),
+      venue: z.string().trim().min(1),
+      category: z.string().trim().min(1),
+      date: z.coerce.date(),
+      price: z.coerce.number().int().nonnegative(),
+      seats: z.coerce.number().int().positive(),
+    });
 
-const deleteEvent = async (req:Request,res:Response) => {
-    try {
-        
-    } catch (error) {
-        
+    const result = schema.safeParse(req.body);
+    if (!result.success) {
+      return res.status(400).json({ message: errorText(result.error) });
     }
-}
+
+    try {
+      const { seats, ...eventData } = result.data;
+      const event = await prisma.event.create({
+        data: {
+          ...eventData,
+          seatsAvailable: seats,
+          adminId,
+        },
+      });
+
+      return res.status(201).json(publicEvent(event));
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        return res.status(409).json({ message: "Event code already exists" });
+      }
+      throw error;
+    }
+  } catch (error) {
+    console.error("addEvent", error);
+    return res.status(500).json({ message: "Unable to create event" });
+  }
+};
+
+const upcomingEvents = async (req: Request, res: Response) => {
+  try {
+    const events = await prisma.event.findMany({
+      where: { date: { gt: new Date() } },
+      orderBy: { date: "asc" },
+    });
+
+    return res.status(200).json(events.map(publicEvent));
+  } catch (error) {
+    console.error("upcomingEvents", error);
+    return res.status(500).json({ message: "Unable to retrieve events" });
+  }
+};
+
+const searchEvent = async (req: Request, res: Response) => {
+  try {
+    const schema = z.object({
+      name: z.string().trim().optional(),
+      venue: z.string().trim().optional(),
+      category: z.string().trim().optional(),
+      from: z.coerce.date().optional(),
+      to: z.coerce.date().optional(),
+      minPrice: z.coerce.number().int().nonnegative().optional(),
+      maxPrice: z.coerce.number().int().nonnegative().optional(),
+    });
+
+    const result = schema.safeParse(req.query);
+    if (!result.success) {
+      return res.status(400).json({ message: errorText(result.error) });
+    }
+
+    const { name, venue, category, from, to, minPrice, maxPrice } = result.data;
+
+    const events = await prisma.event.findMany({
+      where: {
+        name: name ? { contains: name, mode: "insensitive" } : undefined,
+        venue: venue ? { contains: venue, mode: "insensitive" } : undefined,
+        category: category
+          ? { contains: category, mode: "insensitive" }
+          : undefined,
+        date:
+          from || to
+            ? { gte: from, lte: to }
+            : undefined,
+        price:
+          minPrice !== undefined || maxPrice !== undefined
+            ? { gte: minPrice, lte: maxPrice }
+            : undefined,
+      },
+      orderBy: { date: "asc" },
+    });
+
+    return res.status(200).json(events.map(publicEvent));
+  } catch (error) {
+    console.error("searchEvent", error);
+    return res.status(500).json({ message: "Unable to search events" });
+  }
+};
+
+const updateEvent = async (req: Request, res: Response) => {
+  try {
+    const schema = z.object({
+      code: z.string().trim().min(1).optional(),
+      name: z.string().trim().min(1).optional(),
+      venue: z.string().trim().min(1).optional(),
+      category: z.string().trim().min(1).optional(),
+      date: z.coerce.date().optional(),
+      price: z.coerce.number().int().nonnegative().optional(),
+      seats: z.coerce.number().int().positive().optional(),
+    });
+
+    const result = schema.safeParse(req.body);
+    if (!result.success) {
+      return res.status(400).json({ message: errorText(result.error) });
+    }
+
+    const { seats, ...changes } = result.data;
+    const data = {
+      ...changes,
+      ...(seats !== undefined ? { seatsAvailable: seats } : {}),
+    };
+
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      if (!id) {
+        return res.status(400).json({ message: "Event id is required" });
+      }
+
+      const event = await prisma.event.update({
+        where: { id },
+        data,
+      });
+
+      return res.status(200).json(publicEvent(event));
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === "P2025") {
+          return res.status(404).json({ message: "Event not found" });
+        }
+        if (error.code === "P2002") {
+          return res.status(409).json({ message: "Event code already exists" });
+        }
+      }
+      throw error;
+    }
+  } catch (error) {
+    console.error("updateEvent", error);
+    return res.status(500).json({ message: "Unable to update event" });
+  }
+};
+
+const deleteEvent = async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      return res.status(400).json({ message: "Event id is required" });
+    }
+
+    await prisma.event.delete({ where: { id } });
+    return res.status(204).send();
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2025"
+    ) {
+      return res.status(404).json({ message: "Event not found" });
+    }
+    console.error("deleteEvent", error);
+    return res.status(500).json({ message: "Unable to delete event" });
+  }
+};
+
+const addSeats = async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      return res.status(400).json({ message: "Event id is required" });
+    }
+
+    const result = z
+      .object({ seats: z.coerce.number().int().positive() })
+      .safeParse(req.body);
+
+    if (!result.success) {
+      return res.status(400).json({ message: errorText(result.error) });
+    }
+
+    const event = await prisma.event.findUnique({
+      where: { id },
+    });
+
+    if (!event) {
+      return res.status(404).json({ message: "Event not found" });
+    }
+
+    const updated = await prisma.event.update({
+      where: { id },
+      data: { seatsAvailable: { increment: result.data.seats } },
+    });
+
+    return res.status(200).json(publicEvent(updated));
+  } catch (error) {
+    console.error("addSeats", error);
+    return res.status(500).json({ message: "Unable to add seats" });
+  }
+};
 
 export {
-    addEvent,
-    upcomingEvents,
-    updateEvent,
-    searchEvent,
-    deleteEvent
-}
+  addEvent,
+  upcomingEvents,
+  searchEvent,
+  updateEvent,
+  deleteEvent,
+  addSeats,
+};

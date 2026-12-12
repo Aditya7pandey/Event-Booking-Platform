@@ -273,7 +273,7 @@ describe("events API", () => {
 
       expect(response.status).toBe(204);
 
-      const { response: listed } = await listEvents(adminToken);
+      const listed = await listEvents(adminToken);
       expect(
         listed.body.some(
           (event: { id: string }) => event.id === created.body.id,
