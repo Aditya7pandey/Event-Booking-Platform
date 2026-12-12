@@ -35,6 +35,16 @@ jobs:
         working-directory: apps/api-server
         run: pnpm test:db:up
 
+      - name: Generate Prisma Client and database schema
+        working-directory: packages/db
+        run: |
+          pnpm generate
+          pnpm db:push
+
+      - name: Build database package
+        working-directory: packages/db
+        run: pnpm build
+
       - name: Run API tests
         working-directory: apps/api-server
         run: pnpm test
