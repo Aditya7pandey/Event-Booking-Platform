@@ -9,10 +9,12 @@ import prisma from "@repo/db";
 export { prisma };
 
 /**
- * Clears the tables the event suite touches. Events reference users, so they
- * must be removed first.
+ * Clears the tables the API suites touch. `CASCADE` also truncates tables that
+ * reference events or users (for example bookings), so this keeps working as
+ * relations are added without listing every table here.
  */
 export async function resetDb() {
-  await prisma.event.deleteMany();
-  await prisma.user.deleteMany();
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE TABLE "Event", "User" RESTART IDENTITY CASCADE',
+  );
 }

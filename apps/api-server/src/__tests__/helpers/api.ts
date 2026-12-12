@@ -190,6 +190,21 @@ export function addSeats(token: string, id: string, seats: unknown) {
     .send({ seats });
 }
 
+export function bookEvent(token: string, eventId: string, tickets: unknown) {
+  return api()
+    .post(`/api/events/${eventId}/book`)
+    .set(authHeader(token))
+    .send({ tickets });
+}
+
+export function myBookings(token: string) {
+  return api().get("/api/bookings/me").set(authHeader(token));
+}
+
+export function cancelBooking(token: string, bookingId: string) {
+  return api().post(`/api/bookings/${bookingId}/cancel`).set(authHeader(token));
+}
+
 export function listEvents(token: string) {
   return api().get("/api/events").set(authHeader(token));
 }
