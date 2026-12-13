@@ -8,11 +8,10 @@ import {
   updateEvent,
   deleteEvent,
   addSeats,
+  bookSeat,
 } from '../controllers/events.controller.js';
 
 const router: Router = express.Router();
-const notImplemented = (_req: Request, res: Response) =>
-  res.status(501).json({ message: 'Not implemented' });
 
 // add a new event admin only
 router.post('/', authMiddleware, adminMiddleware, addEvent);
@@ -30,7 +29,7 @@ router.put('/:id', authMiddleware, adminMiddleware, updateEvent);
 router.delete('/:id', authMiddleware, adminMiddleware, deleteEvent);
 
 // book tickets for an event
-router.post('/:id/book', authMiddleware, notImplemented);
+router.post('/:id/book', authMiddleware, bookSeat);
 
 // to add seats to an event
 router.post('/:id/add-seats', authMiddleware, adminMiddleware, addSeats);

@@ -12,26 +12,45 @@ enum Role {
     USER
 }
 
+enum BookingStatus {
+    confirmed
+    cancelled
+}
+
 model User {
-    id        String   @id @default(uuid())
-    email     String   @unique
+    id        String    @id @default(uuid())
+    email     String    @unique
     name      String?
     password  String
-    role      Role     @default(USER)
-    createdAt DateTime @default(now())
+    role      Role      @default(USER)
+    createdAt DateTime  @default(now())
     events    Event[]
+    bookings  Booking[]
 }
 
 model Event {
-    id             String   @id @default(uuid())
-    code           String   @unique
+    id             String    @id @default(uuid())
+    code           String    @unique
     name           String
     date           DateTime
     venue          String
     category       String
     price          Int
     seatsAvailable Int
-    admin          User     @relation(fields: [adminId], references: [id])
+    admin          User      @relation(fields: [adminId], references: [id])
     adminId        String
-    createdAt      DateTime @default(now())
+    createdAt      DateTime  @default(now())
+    bookings       Booking[]
+}
+
+model Booking {
+    id         String        @id @default(uuid())
+    user       User          @relation(fields: [userId], references: [id])
+    event      Event         @relation(fields: [eventId], references: [id])
+    eventId    String
+    userId     String
+    tickets    Int           @default(1)
+    totalPrice Int
+    status     BookingStatus @default(confirmed)
+    bookedAt   DateTime      @default(now())
 }

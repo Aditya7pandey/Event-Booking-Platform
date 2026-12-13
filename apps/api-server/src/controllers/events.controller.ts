@@ -244,6 +244,83 @@ const addSeats = async (req: Request, res: Response) => {
   }
 };
 
+const bookSeat = async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const userId = req.user?.userId;
+
+    if (!id) {
+      return res.status(400).json({ message: "Event id is required" });
+    }
+    if (!userId) {
+      return res.status(401).json({ message: "User is not authenticated" });
+    }
+
+    const result = z
+      .object({ tickets: z.coerce.number().int().positive() })
+      .safeParse(req.body);
+
+    if (!result.success) {
+      return res.status(400).json({ message: errorText(result.error) });
+    }
+
+    const tickets = result.data.tickets;
+
+    const booking = await prisma.$transaction(async (tx) => {
+      const event = await tx.event.findUnique({ where: { id } });
+
+      if (!event) {
+        throw Object.assign(new Error("Event not found"), { status: 404 });
+      }
+      if (event.date <= new Date()) {
+        throw Object.assign(new Error("Event has already started"), { status: 400 });
+      }
+      if (tickets > event.seatsAvailable) {
+        throw Object.assign(new Error("Not enough seats available"), { status: 400 });
+      }
+
+      const updated = await tx.event.updateMany({
+        where: { id, seatsAvailable: { gte: tickets } },
+        data: { seatsAvailable: { decrement: tickets } },
+      });
+
+      if (updated.count === 0) {
+        throw Object.assign(new Error("Not enough seats available"), { status: 400 });
+      }
+
+      return tx.booking.create({
+        data: {
+          eventId: id,
+          userId,
+          tickets,
+          totalPrice: event.price * tickets,
+          status: "confirmed",
+        },
+      });
+    });
+
+    return res.status(201).json(booking);
+  } catch (error) {
+    if (
+      error instanceof Object &&
+      "status" in error
+    ) {
+      const statusError = error as Error & { status: number };
+      return res.status(statusError.status).json({ message: statusError.message });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2025") {
+        return res.status(404).json({ message: "Event not found" });
+      }
+    }
+    if (error instanceof Error) {
+      console.log("bookSeat ", error.message);
+      return res.status(500).json({ error: error.message });
+    }
+    return res.status(500).json({ error: "Unable to book ticket" });
+  }
+};
+
 export {
   addEvent,
   upcomingEvents,
@@ -251,4 +328,5 @@ export {
   updateEvent,
   deleteEvent,
   addSeats,
+  bookSeat
 };

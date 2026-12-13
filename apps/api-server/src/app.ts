@@ -1,9 +1,9 @@
-import express from "express";
+import express, { type Application } from "express";
 import authRoutes from "./routes/auth.route.js";
 import eventRoutes from "./routes/events.route.js";
 import bookingRoutes from "./routes/booking.route.js";
 
-export function createApp() {
+export function createApp(): Application {
   const app = express();
 
   app.use(express.json());
