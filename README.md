@@ -1,5 +1,7 @@
 # Evently — Event Ticket Booking System
 
+**Live Application:** [https://event.adishji.shop](https://event.adishji.shop)
+
 A full-stack Event Ticket Booking System built as a **Turborepo** TypeScript monorepo with an **Express + Prisma + PostgreSQL** REST API and a **React + Vite + Zustand** single-page application.
 
 Attendees can browse and filter upcoming events, reserve tickets with real-time seat validation, and manage or cancel their bookings. Admins manage the platform catalog—creating, editing, deleting events, and adding seats—without access to personal ticket booking flows.
