@@ -8,19 +8,6 @@ import { makeBooking, makeEvent } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
-/**
- * Booking flow contract
- *
- * - Clicking "Book" on an event card navigates to /events/:id/book.
- * - That route is protected and fetches GET /api/events to find the event.
- * - The page shows "Book tickets" and the event summary (name, venue, price).
- * - "Tickets" is a number input that defaults to 1; "Total: $<price * tickets>"
- *   updates as the number changes.
- * - "Confirm booking" POSTs { tickets } to /api/events/:id/book with the
- *   bearer token, then navigates to /bookings.
- * - Failures are shown in role="alert" and keep the user on the page.
- * - A missing event shows "Event not found".
- */
 const event = makeEvent({
   id: "event-1",
   name: "Rock Night",
@@ -29,32 +16,49 @@ const event = makeEvent({
   seatsAvailable: 50,
 });
 
-async function openBookingPage() {
+async function openDetailsPage() {
   signInAs();
-  server.use(http.get("*/api/events", () => HttpResponse.json([event])));
+  server.use(http.get("*/api/events/:id", () => HttpResponse.json(event)));
 
-  renderApp(`/events/${event.id}/book`);
-  await screen.findByRole("heading", { name: /book tickets/i });
+  renderApp(`/events/${event.id}`);
+  await screen.findByRole("heading", { name: /rock night/i });
 }
 
-describe("booking flow", () => {
-  it("opens the booking page when Book is clicked", async () => {
+describe("event details and booking flow", () => {
+  it("opens the event details page when Book Tickets is clicked on an event card", async () => {
     signInAs();
-    server.use(http.get("*/api/events", () => HttpResponse.json([event])));
+    server.use(
+      http.get("*/api/events", () => HttpResponse.json([event])),
+      http.get("*/api/events/:id", () => HttpResponse.json(event)),
+    );
 
     renderApp("/");
     const card = await screen.findByRole("article", { name: /rock night/i });
     const user = userEvent.setup();
-    await user.click(within(card).getByRole("button", { name: /book/i }));
+    await user.click(within(card).getByRole("button", { name: /book tickets/i }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(
-        `/events/${event.id}/book`,
+        `/events/${event.id}`,
       ),
     );
   });
 
-  it("redirects unauthenticated visitors to the login page", async () => {
+  it("allows unauthenticated visitors to view event details and prompts login to book", async () => {
+    server.use(http.get("*/api/events/public", () => HttpResponse.json([event])));
+
+    renderApp(`/events/${event.id}`);
+
+    expect(
+      await screen.findByRole("heading", { name: /rock night/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/madison square garden/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /login to book tickets/i }),
+    ).toHaveAttribute("href", "/login");
+  });
+
+  it("redirects unauthenticated visitors on /events/:id/book to login", async () => {
     renderApp(`/events/${event.id}/book`);
 
     await waitFor(() =>
@@ -63,39 +67,51 @@ describe("booking flow", () => {
   });
 
   it("shows the event summary and a default total for one ticket", async () => {
-    await openBookingPage();
+    await openDetailsPage();
 
-    expect(screen.getAllByText(/rock night/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/madison square garden/i)).toBeInTheDocument();
+    expect(screen.getByText(/50 seats available/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Tickets")).toHaveValue(1);
-    expect(screen.getByText(/total/i)).toHaveTextContent("$100");
+    expect(screen.getByText(/total: \$100/i)).toBeInTheDocument();
   });
 
-  it("updates the total when the ticket count changes", async () => {
-    await openBookingPage();
+  it("updates the total when the ticket count changes and prevents exceeding seats", async () => {
+    await openDetailsPage();
 
     fireEvent.change(screen.getByLabelText("Tickets"), {
       target: { value: "3" },
     });
 
     await waitFor(() =>
-      expect(screen.getByText(/total/i)).toHaveTextContent("$300"),
+      expect(screen.getByText(/total: \$300/i)).toBeInTheDocument(),
     );
+
+    fireEvent.change(screen.getByLabelText("Tickets"), {
+      target: { value: "60" },
+    });
+
+    expect(
+      await screen.findByText(/only 50 seats available/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /book tickets/i }),
+    ).toBeDisabled();
   });
 
-  it("posts the ticket count with the bearer token", async () => {
+  it("posts the ticket count, shows confirmation, and updates available seats", async () => {
     let body: { tickets?: number } | null = null;
     let authorization: string | null = null;
 
-    await openBookingPage();
+    await openDetailsPage();
     server.use(
       http.post("*/api/events/:id/book", async ({ request }) => {
         body = (await request.json()) as { tickets?: number };
         authorization = request.headers.get("Authorization");
 
-        return HttpResponse.json(makeBooking({ tickets: body.tickets ?? 1 }), {
-          status: 201,
-        });
+        return HttpResponse.json(
+          makeBooking({ tickets: body.tickets ?? 1, totalPrice: 200 }),
+          { status: 201 },
+        );
       }),
     );
 
@@ -103,26 +119,21 @@ describe("booking flow", () => {
     fireEvent.change(screen.getByLabelText("Tickets"), {
       target: { value: "2" },
     });
-    await user.click(screen.getByRole("button", { name: /confirm booking/i }));
+    await user.click(screen.getByRole("button", { name: /book tickets/i }));
 
     await waitFor(() => expect(body).not.toBeNull());
     expect(body!.tickets).toBe(2);
     expect(authorization).toBe("Bearer test-token");
-  });
 
-  it("navigates to My Bookings after a successful booking", async () => {
-    await openBookingPage();
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /confirm booking/i }));
-
-    await waitFor(() =>
-      expect(screen.getByTestId("location")).toHaveTextContent(/^\/bookings$/),
-    );
+    expect(await screen.findByText(/booking confirmed/i)).toBeInTheDocument();
+    expect(screen.getByText(/48 seats available/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /view in my bookings/i }),
+    ).toHaveAttribute("href", "/bookings");
   });
 
   it("shows the server error and stays on the page when booking fails", async () => {
-    await openBookingPage();
+    await openDetailsPage();
     server.use(
       http.post("*/api/events/:id/book", () =>
         HttpResponse.json(
@@ -133,20 +144,24 @@ describe("booking flow", () => {
     );
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /confirm booking/i }));
+    await user.click(screen.getByRole("button", { name: /book tickets/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/not enough seats available/i);
     expect(screen.getByTestId("location")).toHaveTextContent(
-      `/events/${event.id}/book`,
+      `/events/${event.id}`,
     );
   });
 
   it("shows Event not found when the event does not exist", async () => {
     signInAs();
-    server.use(http.get("*/api/events", () => HttpResponse.json([])));
+    server.use(
+      http.get("*/api/events/:id", () =>
+        HttpResponse.json({ message: "Event not found" }, { status: 404 }),
+      ),
+    );
 
-    renderApp("/events/missing/book");
+    renderApp("/events/missing");
 
     expect(await screen.findByText(/event not found/i)).toBeInTheDocument();
   });

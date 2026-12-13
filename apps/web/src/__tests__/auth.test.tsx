@@ -4,27 +4,16 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { TOKEN_KEY, USER_KEY } from "../test/auth";
-import { makeUser } from "../test/fixtures";
+import { makeAdmin, makeUser } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
-/**
- * Auth page contract
- *
- * /register: Name, Email, Password fields; "Create account" button
- * /login:    Email, Password fields; "Sign in" button
- *
- * - Invalid submits show inline, accessible errors and make no request.
- * - Success stores `token` and `user` in localStorage and navigates to "/".
- * - API errors are shown in an element with role="alert".
- * - The two pages link to each other.
- */
 describe("register page", () => {
   it("renders the registration form", () => {
     renderApp("/register");
 
     expect(
-      screen.getByRole("heading", { name: /create account/i }),
+      screen.getByRole("heading", { name: /create an account/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
@@ -33,7 +22,7 @@ describe("register page", () => {
       "password",
     );
     expect(
-      screen.getByRole("button", { name: "Create account" }),
+      screen.getByRole("button", { name: /^register$/i }),
     ).toBeInTheDocument();
   });
 
@@ -48,7 +37,7 @@ describe("register page", () => {
 
     const user = userEvent.setup();
     renderApp("/register");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.click(screen.getByRole("button", { name: /^register$/i }));
 
     expect(await screen.findByText(/name is required/i)).toBeInTheDocument();
     expect(screen.getByText(/email is required/i)).toBeInTheDocument();
@@ -71,7 +60,7 @@ describe("register page", () => {
     await user.type(screen.getByLabelText("Name"), "Grace Hopper");
     await user.type(screen.getByLabelText("Email"), "not-an-email");
     await user.type(screen.getByLabelText("Password"), "secret123");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.click(screen.getByRole("button", { name: /^register$/i }));
 
     expect(await screen.findByText(/valid email/i)).toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
@@ -101,7 +90,7 @@ describe("register page", () => {
     await user.type(screen.getByLabelText("Name"), "Grace Hopper");
     await user.type(screen.getByLabelText("Email"), "grace@example.com");
     await user.type(screen.getByLabelText("Password"), "secret123");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.click(screen.getByRole("button", { name: /^register$/i }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/),
@@ -131,7 +120,7 @@ describe("register page", () => {
     await user.type(screen.getByLabelText("Name"), "Grace Hopper");
     await user.type(screen.getByLabelText("Email"), "grace@example.com");
     await user.type(screen.getByLabelText("Password"), "secret123");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.click(screen.getByRole("button", { name: /^register$/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/already exists/i);
@@ -143,7 +132,7 @@ describe("register page", () => {
     const user = userEvent.setup();
     renderApp("/register");
 
-    await user.click(screen.getByRole("link", { name: /sign in/i }));
+    await user.click(screen.getByRole("link", { name: /^login$/i }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/login$/),
@@ -156,14 +145,16 @@ describe("login page", () => {
     renderApp("/login");
 
     expect(
-      screen.getByRole("heading", { name: /sign in/i }),
+      screen.getByRole("heading", { name: /^login$/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toHaveAttribute(
       "type",
       "password",
     );
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^login$/i }),
+    ).toBeInTheDocument();
   });
 
   it("shows required errors and sends nothing when submitted empty", async () => {
@@ -177,14 +168,14 @@ describe("login page", () => {
 
     const user = userEvent.setup();
     renderApp("/login");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: /^login$/i }));
 
     expect(await screen.findByText(/email is required/i)).toBeInTheDocument();
     expect(screen.getByText(/password is required/i)).toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("logs in, stores the session and navigates home", async () => {
+  it("logs in, stores the session and navigates home for regular users", async () => {
     let received: unknown;
     server.use(
       http.post("*/api/auth/login", async ({ request }) => {
@@ -204,7 +195,7 @@ describe("login page", () => {
 
     await user.type(screen.getByLabelText("Email"), "ada@example.com");
     await user.type(screen.getByLabelText("Password"), "secret123");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: /^login$/i }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/),
@@ -217,6 +208,31 @@ describe("login page", () => {
     expect(JSON.parse(localStorage.getItem(USER_KEY) ?? "null")).toMatchObject({
       email: "ada@example.com",
     });
+  });
+
+  it("navigates admin users to /admin after login", async () => {
+    server.use(
+      http.post("*/api/auth/login", () =>
+        HttpResponse.json(
+          {
+            token: "admin-token",
+            user: makeAdmin({ email: "admin@evently.dev" }),
+          },
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderApp("/login");
+
+    await user.type(screen.getByLabelText("Email"), "admin@evently.dev");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: /^login$/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin$/),
+    );
   });
 
   it("shows the server error for invalid credentials", async () => {
@@ -234,7 +250,7 @@ describe("login page", () => {
 
     await user.type(screen.getByLabelText("Email"), "ada@example.com");
     await user.type(screen.getByLabelText("Password"), "wrong-password");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: /^login$/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/invalid/i);
@@ -246,7 +262,7 @@ describe("login page", () => {
     const user = userEvent.setup();
     renderApp("/login");
 
-    await user.click(screen.getByRole("link", { name: /create an account/i }));
+    await user.click(screen.getByRole("link", { name: /^register$/i }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/register$/),

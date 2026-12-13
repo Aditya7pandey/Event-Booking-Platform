@@ -14,29 +14,30 @@ import {
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
-/**
- * Dashboard contract
- *
- * - "/" is protected: unauthenticated visitors are redirected to /login.
- * - The page fetches GET /api/events with `Authorization: Bearer <token>`.
- * - It shows "Loading events..." while pending, an alert on failure, and
- *   "No upcoming events" for an empty response.
- * - Each event is an <article> whose accessible name is the event name, and
- *   contains a "Book" button. The button is disabled with "Sold out" when
- *   seatsAvailable is 0 and "Started" when the date is in the past.
- * - The shell shows "My Bookings" for everyone and "Admin" only for admins,
- *   plus a "Sign out" button that clears the session and returns to /login.
- */
-describe("events dashboard", () => {
-  it("redirects unauthenticated visitors to the login page", async () => {
-    renderApp("/");
-
-    await waitFor(() =>
-      expect(screen.getByTestId("location")).toHaveTextContent(/^\/login$/),
+describe("events discovery dashboard", () => {
+  it("loads public upcoming events on /events when unauthenticated", async () => {
+    server.use(
+      http.get("*/api/events/public", () =>
+        HttpResponse.json([
+          makeEvent({
+            name: "Open Showcase",
+            venue: "City Arena",
+            category: "concert",
+          }),
+        ]),
+      ),
     );
+
+    renderApp("/events");
+
+    const card = await screen.findByRole("article", { name: /open showcase/i });
+    expect(within(card).getByText("City Arena")).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: /book tickets/i }),
+    ).toBeEnabled();
   });
 
-  it("renders upcoming events with their details and an enabled Book button", async () => {
+  it("renders upcoming events with details and an enabled Book Tickets button", async () => {
     signInAs();
     server.use(
       http.get("*/api/events", () =>
@@ -50,7 +51,7 @@ describe("events dashboard", () => {
       ),
     );
 
-    renderApp("/");
+    renderApp("/events");
 
     expect(
       await screen.findByRole("heading", { name: /upcoming events/i }),
@@ -59,7 +60,9 @@ describe("events dashboard", () => {
     const card = await screen.findByRole("article", { name: /rock night/i });
     expect(within(card).getByText("Madison Square Garden")).toBeInTheDocument();
     expect(within(card).getByText(/concert/i)).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: /book/i })).toBeEnabled();
+    expect(
+      within(card).getByRole("button", { name: /book tickets/i }),
+    ).toBeEnabled();
     expect(
       screen.getByRole("link", { name: /my bookings/i }),
     ).toBeInTheDocument();
@@ -75,7 +78,7 @@ describe("events dashboard", () => {
       }),
     );
 
-    renderApp("/");
+    renderApp("/events");
     await screen.findByRole("article", { name: /rock night/i });
 
     expect(authorization).toBe("Bearer dashboard-token");
@@ -90,7 +93,7 @@ describe("events dashboard", () => {
       }),
     );
 
-    renderApp("/");
+    renderApp("/events");
 
     expect(screen.getByText(/loading events/i)).toBeInTheDocument();
 
@@ -110,7 +113,7 @@ describe("events dashboard", () => {
       ),
     );
 
-    renderApp("/");
+    renderApp("/events");
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/unable to retrieve events/i);
@@ -120,12 +123,12 @@ describe("events dashboard", () => {
     signInAs();
     server.use(http.get("*/api/events", () => HttpResponse.json([])));
 
-    renderApp("/");
+    renderApp("/events");
 
     expect(await screen.findByText(/no upcoming events/i)).toBeInTheDocument();
   });
 
-  it("disables Book and says Sold out when no seats remain", async () => {
+  it("disables Book Tickets and shows Sold out when no seats remain", async () => {
     signInAs();
     server.use(
       http.get("*/api/events", () =>
@@ -135,14 +138,19 @@ describe("events dashboard", () => {
       ),
     );
 
-    renderApp("/");
+    renderApp("/events");
 
     const card = await screen.findByRole("article", { name: /sold out show/i });
-    expect(within(card).getByText(/sold out/i)).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: /book/i })).toBeDisabled();
+    expect(
+      within(card).getByRole("heading", { name: /sold out show/i }),
+    ).toBeInTheDocument();
+    expect(within(card).getByText(/^sold out$/i)).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: /book tickets/i }),
+    ).toBeDisabled();
   });
 
-  it("disables Book and says Started when the event date has passed", async () => {
+  it("disables Book Tickets and says Started when the event date has passed", async () => {
     signInAs();
     server.use(
       http.get("*/api/events", () =>
@@ -152,11 +160,13 @@ describe("events dashboard", () => {
       ),
     );
 
-    renderApp("/");
+    renderApp("/events");
 
     const card = await screen.findByRole("article", { name: /past show/i });
-    expect(within(card).getByText(/started/i)).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: /book/i })).toBeDisabled();
+    expect(within(card).getByText(/^started$/i)).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: /book tickets/i }),
+    ).toBeDisabled();
   });
 
   it("keeps upcoming events bookable", async () => {
@@ -167,19 +177,21 @@ describe("events dashboard", () => {
       ),
     );
 
-    renderApp("/");
+    renderApp("/events");
 
     const card = await screen.findByRole("article", { name: /rock night/i });
-    expect(within(card).queryByText(/sold out/i)).not.toBeInTheDocument();
-    expect(within(card).queryByText(/started/i)).not.toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: /book/i })).toBeEnabled();
+    expect(within(card).queryByText(/^sold out$/i)).not.toBeInTheDocument();
+    expect(within(card).queryByText(/^started$/i)).not.toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: /book tickets/i }),
+    ).toBeEnabled();
   });
 
   it("shows the Admin navigation only to admins", async () => {
     signInAs(makeAdmin());
     server.use(http.get("*/api/events", () => HttpResponse.json([])));
 
-    renderApp("/");
+    renderApp("/events");
 
     expect(
       await screen.findByRole("link", { name: /^admin$/i }),
@@ -190,7 +202,7 @@ describe("events dashboard", () => {
     signInAs(makeUser());
     server.use(http.get("*/api/events", () => HttpResponse.json([])));
 
-    renderApp("/");
+    renderApp("/events");
     await screen.findByRole("heading", { name: /upcoming events/i });
 
     expect(
@@ -198,15 +210,15 @@ describe("events dashboard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("signs out, clears the session and returns to login", async () => {
+  it("logs out, clears the session and returns to login", async () => {
     signInAs();
     server.use(http.get("*/api/events", () => HttpResponse.json([])));
 
     const user = userEvent.setup();
-    renderApp("/");
+    renderApp("/events");
 
     await screen.findByRole("heading", { name: /upcoming events/i });
-    await user.click(screen.getByRole("button", { name: /sign out/i }));
+    await user.click(screen.getByRole("button", { name: /logout/i }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/login$/),

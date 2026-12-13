@@ -70,10 +70,8 @@ const register = async (req: Request, res: Response) => {
       user: publicUser(user),
     });
   } catch (error) {
-    if (error instanceof Error) {
-      console.error("register " + error.message);
-      return res.status(500).json({ message: error.message });
-    }
+    console.error("register", error);
+    return res.status(500).json({ message: "Unable to register user" });
   }
 };
 
@@ -102,10 +100,8 @@ const login = async (req: Request, res: Response) => {
       user: publicUser(user),
     });
   } catch (error) {
-    if (error instanceof Error) {
-      console.error("login " + error.message);
-      return res.status(500).json({ message: error.message });
-    }
+    console.error("login", error);
+    return res.status(500).json({ message: "Unable to sign in" });
   }
 };
 

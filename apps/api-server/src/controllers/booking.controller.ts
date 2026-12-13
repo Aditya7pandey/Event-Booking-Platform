@@ -7,6 +7,9 @@ const myBookings = async (req: Request, res: Response) => {
         if (!userId) {
             return res.status(401).json({ message: "User is not authenticated" });
         }
+        if (req.user?.role === "ADMIN") {
+            return res.status(403).json({ message: "Admins do not have personal bookings" });
+        }
 
         const bookings = await prisma.booking.findMany({
             where: { userId },
@@ -33,6 +36,9 @@ const cancelBooking = async (req: Request, res: Response) => {
         }
         if (!userId) {
             return res.status(401).json({ message: "User is not authenticated" });
+        }
+        if (req.user?.role === "ADMIN") {
+            return res.status(403).json({ message: "Admins cannot cancel personal bookings" });
         }
 
         const booking = await prisma.$transaction(async (tx) => {

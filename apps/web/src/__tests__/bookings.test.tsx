@@ -8,20 +8,6 @@ import { makeBooking, makeEvent, type BookingFixture } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
-/**
- * My Bookings contract
- *
- * - /bookings is protected and loads GET /api/bookings/me with the bearer
- *   token. The page heading is "My Bookings".
- * - While pending it shows "Loading bookings..."; on failure the server
- *   message renders in role="alert"; an empty list shows "No bookings yet".
- * - Each booking is an <article> named after its event and shows the ticket
- *   count, total price and status ("Confirmed" or "Cancelled").
- * - Confirmed bookings have a "Cancel booking" button that POSTs to
- *   /api/bookings/:id/cancel; afterwards the card reads "Cancelled" and the
- *   button is gone.
- * - Cancelled bookings never show the button.
- */
 const booking = makeBooking({
   id: "booking-1",
   tickets: 2,
@@ -47,13 +33,14 @@ describe("my bookings", () => {
     );
   });
 
-  it("renders each booking with its event details and status", async () => {
+  it("renders each booking with event details, booking date, and status", async () => {
     await openBookings();
 
     const card = await screen.findByRole("article", { name: /rock night/i });
     expect(within(card).getByText(/2 tickets/i)).toBeInTheDocument();
     expect(within(card).getByText("$200")).toBeInTheDocument();
     expect(within(card).getByText(/confirmed/i)).toBeInTheDocument();
+    expect(within(card).getByText(/booked on/i)).toBeInTheDocument();
     expect(
       within(card).getByRole("button", { name: /cancel booking/i }),
     ).toBeEnabled();
@@ -119,13 +106,17 @@ describe("my bookings", () => {
     expect(await screen.findByText(/no bookings yet/i)).toBeInTheDocument();
   });
 
-  it("cancels a booking and flips its status to Cancelled", async () => {
+  it("asks for confirmation before cancelling and refreshes bookings afterwards", async () => {
     let items: BookingFixture[] = [booking];
+    let getCalls = 0;
     let cancelledId: string | null = null;
 
     signInAs();
     server.use(
-      http.get("*/api/bookings/me", () => HttpResponse.json(items)),
+      http.get("*/api/bookings/me", () => {
+        getCalls += 1;
+        return HttpResponse.json(items);
+      }),
       http.post("*/api/bookings/:id/cancel", ({ params }) => {
         cancelledId = String(params.id);
         items = items.map((item) => ({ ...item, status: "cancelled" }));
@@ -141,10 +132,23 @@ describe("my bookings", () => {
       within(card).getByRole("button", { name: /cancel booking/i }),
     );
 
-    await waitFor(() => expect(cancelledId).toBe("booking-1"));
-    expect(await within(card).findByText(/cancelled/i)).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
     expect(
-      within(card).queryByRole("button", { name: /cancel booking/i }),
+      within(dialog).getByRole("heading", { name: /cancel booking\?/i }),
+    ).toBeInTheDocument();
+    expect(cancelledId).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /confirm cancellation/i }),
+    );
+
+    await waitFor(() => expect(cancelledId).toBe("booking-1"));
+    await waitFor(() => expect(getCalls).toBe(2));
+
+    const updatedCard = await screen.findByRole("article", { name: /rock night/i });
+    expect(within(updatedCard).getByText(/cancelled/i)).toBeInTheDocument();
+    expect(
+      within(updatedCard).queryByRole("button", { name: /cancel booking/i }),
     ).not.toBeInTheDocument();
   });
 

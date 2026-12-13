@@ -8,19 +8,7 @@ import { makeEvent, makeUser } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
-/**
- * Search contract
- *
- * The dashboard exposes a filter form with labels:
- *   Name, Venue, Category, From, To, Min price, Max price
- * and a "Search" button. Submitting calls:
- *   GET /api/events/search?name=&venue=&category=&from=&to=&minPrice=&maxPrice=
- * with `Authorization: Bearer <token>`, sending only filled-in filters.
- *
- * Results replace the event grid. No matches shows "No events match your
- * search". "Clear filters" empties the form and reloads GET /api/events.
- */
-async function renderDashboard() {
+async function renderDiscovery() {
   signInAs(makeUser());
   server.use(http.get("*/api/events", () => HttpResponse.json([makeEvent()])));
 
@@ -29,8 +17,11 @@ async function renderDashboard() {
 }
 
 describe("event search and filters", () => {
-  it("renders every filter field", async () => {
-    await renderDashboard();
+  it("renders every filter field when Filters panel is opened", async () => {
+    await renderDiscovery();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /filters/i }));
 
     for (const label of [
       "Name",
@@ -44,14 +35,14 @@ describe("event search and filters", () => {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
 
-    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^search$/i })).toBeInTheDocument();
   });
 
   it("sends only the filled filters with the bearer token", async () => {
     let requestUrl: URL | null = null;
     let authorization: string | null = null;
 
-    await renderDashboard();
+    await renderDiscovery();
     server.use(
       http.get("*/api/events/search", ({ request }) => {
         requestUrl = new URL(request.url);
@@ -61,6 +52,7 @@ describe("event search and filters", () => {
     );
 
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /filters/i }));
 
     await user.type(screen.getByLabelText("Name"), "rock");
     await user.type(screen.getByLabelText("Venue"), "garden");
@@ -73,7 +65,7 @@ describe("event search and filters", () => {
     });
     await user.type(screen.getByLabelText("Min price"), "50");
     await user.type(screen.getByLabelText("Max price"), "200");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
 
     await waitFor(() => expect(requestUrl).not.toBeNull());
 
@@ -88,7 +80,7 @@ describe("event search and filters", () => {
   });
 
   it("replaces the grid with the search results", async () => {
-    await renderDashboard();
+    await renderDiscovery();
     server.use(
       http.get("*/api/events/search", () =>
         HttpResponse.json([
@@ -103,7 +95,7 @@ describe("event search and filters", () => {
 
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Name"), "search");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
 
     const card = await screen.findByRole("article", {
       name: /search result/i,
@@ -115,12 +107,12 @@ describe("event search and filters", () => {
   });
 
   it("shows an empty state when nothing matches", async () => {
-    await renderDashboard();
+    await renderDiscovery();
     server.use(http.get("*/api/events/search", () => HttpResponse.json([])));
 
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Name"), "nothing");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
 
     expect(
       await screen.findByText(/no events match your search/i),
@@ -143,10 +135,11 @@ describe("event search and filters", () => {
 
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Name"), "rock");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
     await screen.findByText(/no events match your search/i);
 
-    await user.click(screen.getByRole("button", { name: /clear filters/i }));
+    const clearButtons = screen.getAllByRole("button", { name: /clear filters/i });
+    await user.click(clearButtons[0]);
 
     await waitFor(() => expect(listCalls).toBe(2));
     expect(screen.getByLabelText("Name")).toHaveValue("");
@@ -156,7 +149,7 @@ describe("event search and filters", () => {
   });
 
   it("shows the server error when the search fails", async () => {
-    await renderDashboard();
+    await renderDiscovery();
     server.use(
       http.get("*/api/events/search", () =>
         HttpResponse.json(
@@ -168,7 +161,7 @@ describe("event search and filters", () => {
 
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Name"), "rock");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/unable to search events/i);

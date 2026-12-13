@@ -1,11 +1,7 @@
 import { create } from "zustand";
+import type { AuthUser } from "../types/api";
 
-export interface AuthUser {
-  id: string;
-  name: string;
-  email: string;
-  role: "user" | "admin";
-}
+export type { AuthUser };
 
 interface AuthState {
   token: string | null;

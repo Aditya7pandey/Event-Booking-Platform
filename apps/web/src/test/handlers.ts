@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 
-import { makeBooking, makeEvent } from "./fixtures";
+import { makeBooking, makeEvent, makeUser } from "./fixtures";
 
 /**
  * Happy-path handlers. Individual tests override them with `server.use(...)`
@@ -31,9 +31,29 @@ export const handlers = [
     );
   }),
 
-  // Neutral defaults so later pages can mount during auth tests without
-  // failing on unhandled requests.
+  http.post("*/api/events/:id/book", async ({ request }) => {
+    const body = (await request.json()) as { tickets: number };
+
+    return HttpResponse.json(
+      makeBooking({
+        tickets: body.tickets,
+        totalPrice: 100 * body.tickets,
+        event: makeEvent(),
+      }),
+      { status: 201 },
+    );
+  }),
+
+  http.post("*/api/bookings/:id/cancel", () =>
+    HttpResponse.json(makeBooking({ status: "cancelled" }), { status: 200 }),
+  ),
+
+  http.get("*/api/events/public", () => HttpResponse.json([])),
+  http.get("*/api/events/all", () => HttpResponse.json([])),
   http.get("*/api/events/search", () => HttpResponse.json([])),
+  http.get("*/api/events/:id", ({ params }) =>
+    HttpResponse.json(makeEvent({ id: String(params.id) })),
+  ),
   http.get("*/api/events", () => HttpResponse.json([])),
   http.get("*/api/bookings/me", () => HttpResponse.json([])),
 
@@ -62,15 +82,6 @@ export const handlers = [
     () => new HttpResponse(null, { status: 204 }),
   ),
 
-  http.post("*/api/events/:id/book", async ({ request }) => {
-    const body = (await request.json()) as { tickets: number };
-
-    return HttpResponse.json(
-      makeBooking({ tickets: body.tickets, totalPrice: 100 * body.tickets }),
-      { status: 201 },
-    );
-  }),
-
   http.post("*/api/events/:id/add-seats", async ({ request }) => {
     const body = (await request.json()) as { seats: number };
 
@@ -78,8 +89,4 @@ export const handlers = [
       status: 200,
     });
   }),
-
-  http.post("*/api/bookings/:id/cancel", () =>
-    HttpResponse.json(makeBooking({ status: "cancelled" }), { status: 200 }),
-  ),
 ];

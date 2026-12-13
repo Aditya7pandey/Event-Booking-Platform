@@ -91,6 +91,38 @@ const upcomingEvents = async (req: Request, res: Response) => {
   }
 };
 
+const allEvents = async (req: Request, res: Response) => {
+  try {
+    const events = await prisma.event.findMany({
+      orderBy: { date: "asc" },
+    });
+
+    return res.status(200).json(events.map(publicEvent));
+  } catch (error) {
+    console.error("allEvents", error);
+    return res.status(500).json({ message: "Unable to retrieve events" });
+  }
+};
+
+const getEventById = async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      return res.status(400).json({ message: "Event id is required" });
+    }
+
+    const event = await prisma.event.findUnique({ where: { id } });
+    if (!event) {
+      return res.status(404).json({ message: "Event not found" });
+    }
+
+    return res.status(200).json(publicEvent(event));
+  } catch (error) {
+    console.error("getEventById", error);
+    return res.status(500).json({ message: "Unable to retrieve event" });
+  }
+};
+
 const searchEvent = async (req: Request, res: Response) => {
   try {
     const schema = z.object({
@@ -198,11 +230,15 @@ const deleteEvent = async (req: Request, res: Response) => {
     await prisma.event.delete({ where: { id } });
     return res.status(204).send();
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return res.status(404).json({ message: "Event not found" });
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2025") {
+        return res.status(404).json({ message: "Event not found" });
+      }
+      if (error.code === "P2003") {
+        return res.status(409).json({
+          message: "Cannot delete an event with existing bookings",
+        });
+      }
     }
     console.error("deleteEvent", error);
     return res.status(500).json({ message: "Unable to delete event" });
@@ -254,6 +290,9 @@ const bookSeat = async (req: Request, res: Response) => {
     }
     if (!userId) {
       return res.status(401).json({ message: "User is not authenticated" });
+    }
+    if (req.user?.role === "ADMIN") {
+      return res.status(403).json({ message: "Admins cannot book event tickets" });
     }
 
     const result = z
@@ -323,8 +362,10 @@ const bookSeat = async (req: Request, res: Response) => {
 
 export {
   addEvent,
+  allEvents,
   upcomingEvents,
   searchEvent,
+  getEventById,
   updateEvent,
   deleteEvent,
   addSeats,

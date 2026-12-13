@@ -9,23 +9,6 @@ import type { EventFixture } from "../test/fixtures";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
-/**
- * Admin contract
- *
- * - /admin is protected and admin-only: a signed-out visitor goes to /login,
- *   a regular user is redirected to /, an admin sees the page (h1 "Admin").
- * - "Create event" form (accessible name "Create event") has Code, Name,
- *   Venue, Category, Date, Price and Seats fields and POSTs to /api/events
- *   with `seats` (never `seatsAvailable`). Missing fields show inline
- *   "<Field> is required" errors and make no request.
- * - "All events" lists GET /api/events as articles named after the event,
- *   each with "Edit", "Delete", an "Additional seats" input and "Add seats".
- * - Edit opens a form (accessible name "Edit event") whose "Save changes"
- *   button PUTs /api/events/:id; the updated name shows in the list.
- * - Delete sends DELETE /api/events/:id and removes the card.
- * - "Add seats" POSTs { seats } to /api/events/:id/add-seats and the card's
- *   available seat count increases.
- */
 type JsonBody = Partial<EventFixture> & { seats?: number };
 
 interface AdminState {
@@ -52,6 +35,7 @@ function adminHandlers(initial: EventFixture[] = [makeEvent()]) {
   };
 
   const handlers = [
+    http.get("*/api/events/all", () => HttpResponse.json(state.events)),
     http.get("*/api/events", () => HttpResponse.json(state.events)),
     http.get("*/api/events/search", () => HttpResponse.json(state.events)),
 
@@ -126,12 +110,12 @@ async function openAdmin() {
   server.use(...handlers);
 
   renderApp("/admin");
-  await screen.findByRole("heading", { name: /^admin$/i, level: 1 });
+  await screen.findByRole("heading", { name: /^admin dashboard$/i, level: 1 });
 
   return state;
 }
 
-describe("admin page", () => {
+describe("admin dashboard", () => {
   it("redirects unauthenticated visitors to the login page", async () => {
     renderApp("/admin");
 
@@ -140,7 +124,7 @@ describe("admin page", () => {
     );
   });
 
-  it("redirects regular users back to the events dashboard", async () => {
+  it("redirects regular users back to /", async () => {
     signInAs(makeUser());
     server.use(http.get("*/api/events", () => HttpResponse.json([])));
 
@@ -150,25 +134,16 @@ describe("admin page", () => {
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/),
     );
     expect(
-      screen.queryByRole("heading", { name: /^admin$/i, level: 1 }),
+      screen.queryByRole("heading", { name: /^admin dashboard$/i, level: 1 }),
     ).not.toBeInTheDocument();
   });
 
-  it("shows the create form and the event list to admins", async () => {
+  it("shows the event list and Create Event button to admins", async () => {
     await openAdmin();
 
-    const createForm = screen.getByRole("form", { name: /create event/i });
-    for (const label of [
-      "Code",
-      "Name",
-      "Venue",
-      "Category",
-      "Date",
-      "Price",
-      "Seats",
-    ]) {
-      expect(within(createForm).getByLabelText(label)).toBeInTheDocument();
-    }
+    expect(
+      screen.getByRole("button", { name: /create event/i }),
+    ).toBeInTheDocument();
 
     const card = await screen.findByRole("article", { name: /rock night/i });
     expect(within(card).getByText(/EVT-1/)).toBeInTheDocument();
@@ -177,22 +152,32 @@ describe("admin page", () => {
     ).toBeInTheDocument();
   });
 
-  it("requires the create fields before calling the API", async () => {
+  it("requires create form fields before calling the API", async () => {
     const state = await openAdmin();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /create event/i }));
 
-    expect(await screen.findByText(/code is required/i)).toBeInTheDocument();
-    expect(screen.getByText(/name is required/i)).toBeInTheDocument();
+    const createForm = await screen.findByRole("form", {
+      name: /create event/i,
+    });
+    await user.click(
+      within(createForm).getByRole("button", { name: /create event/i }),
+    );
+
+    expect(await within(createForm).findByText(/code is required/i)).toBeInTheDocument();
+    expect(within(createForm).getByText(/name is required/i)).toBeInTheDocument();
     expect(state.createBody).toBeNull();
   });
 
-  it("creates an event with seats and adds it to the list", async () => {
+  it("creates an event with seats via modal and adds it to the list", async () => {
     const state = await openAdmin();
-
-    const createForm = screen.getByRole("form", { name: /create event/i });
     const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /create event/i }));
+    const createForm = await screen.findByRole("form", {
+      name: /create event/i,
+    });
 
     await user.type(within(createForm).getByLabelText("Code"), "EVT-9");
     await user.type(within(createForm).getByLabelText("Name"), "Jazz Night");
@@ -201,7 +186,7 @@ describe("admin page", () => {
     fireEvent.change(within(createForm).getByLabelText("Date"), {
       target: { value: "2026-12-20" },
     });
-    await user.type(within(createForm).getByLabelText("Price"), "75");
+    await user.type(within(createForm).getByLabelText(/price/i), "75");
     await user.type(within(createForm).getByLabelText("Seats"), "40");
     await user.click(
       within(createForm).getByRole("button", { name: /create event/i }),
@@ -235,8 +220,11 @@ describe("admin page", () => {
       ),
     );
 
-    const createForm = screen.getByRole("form", { name: /create event/i });
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create event/i }));
+    const createForm = await screen.findByRole("form", {
+      name: /create event/i,
+    });
 
     await user.type(within(createForm).getByLabelText("Code"), "EVT-1");
     await user.type(within(createForm).getByLabelText("Name"), "Duplicate");
@@ -245,24 +233,24 @@ describe("admin page", () => {
     fireEvent.change(within(createForm).getByLabelText("Date"), {
       target: { value: "2026-12-20" },
     });
-    await user.type(within(createForm).getByLabelText("Price"), "50");
+    await user.type(within(createForm).getByLabelText(/price/i), "50");
     await user.type(within(createForm).getByLabelText("Seats"), "10");
     await user.click(
       within(createForm).getByRole("button", { name: /create event/i }),
     );
 
-    const alert = await screen.findByRole("alert");
+    const alert = await within(createForm).findByRole("alert");
     expect(alert).toHaveTextContent(/event code already exists/i);
   });
 
-  it("edits an event through the edit form", async () => {
+  it("edits an event through the edit modal", async () => {
     const state = await openAdmin();
 
     const card = await screen.findByRole("article", { name: /rock night/i });
     const user = userEvent.setup();
     await user.click(within(card).getByRole("button", { name: /edit/i }));
 
-    const editForm = screen.getByRole("form", { name: /edit event/i });
+    const editForm = await screen.findByRole("form", { name: /edit event/i });
     const nameInput = within(editForm).getByLabelText("Name");
     await user.clear(nameInput);
     await user.type(nameInput, "Jazz Festival");
@@ -279,12 +267,22 @@ describe("admin page", () => {
     ).toBeInTheDocument();
   });
 
-  it("deletes an event from the list", async () => {
+  it("asks for confirmation before deleting an event", async () => {
     const state = await openAdmin();
 
     const card = await screen.findByRole("article", { name: /rock night/i });
     const user = userEvent.setup();
     await user.click(within(card).getByRole("button", { name: /delete/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: /delete event\?/i }),
+    ).toBeInTheDocument();
+    expect(state.deleteId).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /delete event/i }),
+    );
 
     await waitFor(() => expect(state.deleteId).toBe("event-1"));
     await waitFor(() =>
@@ -294,18 +292,136 @@ describe("admin page", () => {
     );
   });
 
-  it("adds seats to an event", async () => {
+  it("asks for confirmation before adding seats via quick +50 button and custom input", async () => {
     const state = await openAdmin();
 
     const card = await screen.findByRole("article", { name: /rock night/i });
     const user = userEvent.setup();
+
+    await user.click(within(card).getByRole("button", { name: /\+50 seats/i }));
+
+    const firstDialog = await screen.findByRole("dialog");
+    expect(
+      within(firstDialog).getByRole("heading", { name: /add seats\?/i }),
+    ).toBeInTheDocument();
+    expect(within(firstDialog).getByText(/from 50 to 100/i)).toBeInTheDocument();
+    expect(state.addSeatsBody).toBeNull();
+
+    // Cancelling leaves seats unchanged
+    await user.click(within(firstDialog).getByRole("button", { name: /cancel/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(state.addSeatsBody).toBeNull();
+
+    // Confirming +50 seats calls the API
+    await user.click(within(card).getByRole("button", { name: /\+50 seats/i }));
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", { name: /confirm add seats/i }),
+    );
+
+    await waitFor(() => expect(state.addSeatsBody).toEqual({ seats: 50 }));
+    expect(await screen.findByText(/100 seats available/i)).toBeInTheDocument();
+
+    // Custom seat addition also asks for confirmation
     await user.type(within(card).getByLabelText(/additional seats/i), "25");
-    await user.click(within(card).getByRole("button", { name: /add seats/i }));
+    await user.click(
+      within(card).getByRole("button", { name: /^add seats$/i }),
+    );
 
-    await waitFor(() => expect(state.addSeatsBody).not.toBeNull());
-    expect(state.addSeatsId).toBe("event-1");
-    expect(state.addSeatsBody).toEqual({ seats: 25 });
+    const customDialog = await screen.findByRole("dialog");
+    expect(
+      within(customDialog).getByText(/from 100 to 125/i),
+    ).toBeInTheDocument();
+    await user.click(
+      within(customDialog).getByRole("button", { name: /confirm add seats/i }),
+    );
 
-    expect(await screen.findByText(/75 seats available/i)).toBeInTheDocument();
+    await waitFor(() => expect(state.addSeatsBody).toEqual({ seats: 25 }));
+    expect(await screen.findByText(/125 seats available/i)).toBeInTheDocument();
+  });
+
+  it("hides My Bookings and Book Tickets actions from admins", async () => {
+    signInAs(makeAdmin());
+    server.use(
+      http.get("*/api/events", () => HttpResponse.json([makeEvent()])),
+      http.get("*/api/events/all", () => HttpResponse.json([makeEvent()])),
+    );
+
+    renderApp("/events");
+    await screen.findByRole("article", { name: /rock night/i });
+    expect(
+      screen.queryByRole("link", { name: /my bookings/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /book tickets/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("redirects admins away from /bookings to /admin", async () => {
+    signInAs(makeAdmin());
+    server.use(http.get("*/api/events/all", () => HttpResponse.json([])));
+
+    renderApp("/bookings");
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin$/),
+    );
+  });
+
+  it("redirects admins away from /events/:id/book to /admin", async () => {
+    signInAs(makeAdmin());
+    server.use(http.get("*/api/events/all", () => HttpResponse.json([])));
+
+    renderApp("/events/event-1/book");
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin$/),
+    );
+  });
+
+  it("filters admin events by status tab and search query", async () => {
+    const { handlers } = adminHandlers([
+      makeEvent({
+        id: "ev-on-sale",
+        code: "EVT-10",
+        name: "Product Expo",
+        venue: "Pier 27",
+        seatsAvailable: 80,
+      }),
+      makeEvent({
+        id: "ev-sold-out",
+        code: "EVT-11",
+        name: "Sold Out Gala",
+        venue: "City Hall",
+        seatsAvailable: 0,
+      }),
+    ]);
+    signInAs(makeAdmin());
+    server.use(...handlers);
+
+    const user = userEvent.setup();
+    renderApp("/admin");
+
+    expect(
+      await screen.findByRole("article", { name: /product expo/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: /sold out gala/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /^sold out$/i }));
+    expect(
+      screen.queryByRole("article", { name: /product expo/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: /sold out gala/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /^all/i }));
+    await user.type(screen.getByLabelText(/search admin events/i), "Pier 27");
+    expect(
+      screen.getByRole("article", { name: /product expo/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("article", { name: /sold out gala/i }),
+    ).not.toBeInTheDocument();
   });
 });

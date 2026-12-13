@@ -3,8 +3,10 @@ import authMiddleware from '../middlewares/auth.middleware.js';
 import adminMiddleware from '../middlewares/admin.middleware.js';
 import {
   addEvent,
+  allEvents,
   upcomingEvents,
   searchEvent,
+  getEventById,
   updateEvent,
   deleteEvent,
   addSeats,
@@ -13,14 +15,23 @@ import {
 
 const router: Router = express.Router();
 
+// public showcase of upcoming events for the home overview
+router.get('/public', upcomingEvents);
+
 // add a new event admin only
 router.post('/', authMiddleware, adminMiddleware, addEvent);
 
 // view a list of all upcoming events
 router.get('/', authMiddleware, upcomingEvents);
 
+// admin-only view of all events (including past)
+router.get('/all', authMiddleware, adminMiddleware, allEvents);
+
 // Search for events by name, venue, category, date range, or price range.
 router.get('/search', authMiddleware, searchEvent);
+
+// view a single event's details
+router.get('/:id', authMiddleware, getEventById);
 
 // update an event's details (Admin only)
 router.put('/:id', authMiddleware, adminMiddleware, updateEvent);
