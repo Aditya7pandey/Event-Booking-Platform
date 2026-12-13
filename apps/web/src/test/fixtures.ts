@@ -55,3 +55,32 @@ export function makeEvent(overrides: Partial<EventFixture> = {}): EventFixture {
     ...overrides,
   };
 }
+
+export interface BookingFixture {
+  id: string;
+  userId: string;
+  eventId: string;
+  tickets: number;
+  totalPrice: number;
+  status: "confirmed" | "cancelled";
+  bookedAt: string;
+  event: EventFixture;
+}
+
+export function makeBooking(
+  overrides: Partial<BookingFixture> = {},
+): BookingFixture {
+  const event = overrides.event ?? makeEvent();
+
+  return {
+    id: "booking-1",
+    userId: "user-1",
+    eventId: event.id,
+    tickets: 2,
+    totalPrice: 200,
+    status: "confirmed",
+    bookedAt: new Date().toISOString(),
+    ...overrides,
+    event,
+  };
+}
