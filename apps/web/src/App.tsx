@@ -1,41 +1,13 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import "./App.css";
 import { AuthPage } from "./pages/AuthPage";
-import { useAuthStore } from "./store/authStore";
+import { EventsDashboard } from "./pages/EventsDashboard";
 
-function Home() {
-  const user = useAuthStore((state) => state.user);
-  const clearSession = useAuthStore((state) => state.clearSession);
-
+function SimplePage({ title }: { title: string }) {
   return (
-    <main className="home-page">
-      <section className="home-card">
-        <div className="auth-brand">Evently</div>
-        <h1>{user ? `Welcome, ${user.name || user.email}` : "Welcome"}</h1>
-        <p>
-          {user
-            ? "You are signed in."
-            : "Create an account or sign in to continue."}
-        </p>
-        {user ? (
-          <button
-            className="auth-button"
-            type="button"
-            onClick={clearSession}
-          >
-            Sign out
-          </button>
-        ) : (
-          <div className="home-actions">
-            <a className="auth-button" href="/login">
-              Sign in
-            </a>
-            <a className="secondary-button" href="/register">
-              Create account
-            </a>
-          </div>
-        )}
-      </section>
+    <main className="simple-page">
+      <Link to="/">Back to events</Link>
+      <h1>{title}</h1>
     </main>
   );
 }
@@ -43,9 +15,11 @@ function Home() {
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
+      <Route path="/" element={<EventsDashboard />} />
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route path="/bookings" element={<SimplePage title="My Bookings" />} />
+      <Route path="/admin" element={<SimplePage title="Admin" />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
